@@ -13,6 +13,7 @@ source/app/graphics/camera.cpp
 source/app/gameobject.cpp
 source/app/loaders/obj_loader.cpp
 source/app/graphics/descriptors.cpp
+third_party/lodepng.cpp
 )
 
 if(LINUX)
@@ -32,7 +33,7 @@ else()
   message(FATAL_ERROR "${CMAKE_SYSTEM_NAME} is not supported")
 endif()
 
-set_target_properties(${PROJECT_NAME} PROPERTIES CXX_STANDARD_REQUIRED TRUE CXX_STANDARD 20)
+set_target_properties(${PROJECT_NAME} PROPERTIES CXX_STANDARD_REQUIRED TRUE CXX_STANDARD 23)
 
 FetchContent_Declare(
  glfw
