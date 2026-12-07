@@ -224,8 +224,7 @@ void init_scene() {
   gameobjects[0]->useTexture = false;
   gameobjects[0]->material.shininess = 50.0f;
   gameobjects[0]->material.specular_strength = {1, 1, 1};
-  gameobjects[1]->material.specular_strength = {179.0 / 255.0, 179.0 / 255.0,
-                                                179.0 / 255.0};
+  gameobjects[1]->material.specular_strength = {0, 0, 0};
   gameobjects[1]->material.shininess = 3.0;
 
   g_scene_lightning_config.sunlight_color = {1.0f, 1.0f, 1.0f};
@@ -233,7 +232,7 @@ void init_scene() {
   g_scene_lightning_config.sunlight_intensity = 0.1;
   g_spotlights[0] = {
       .light_color = {1.0f, 1.0f, 1.0f},
-      .intensity = 2,
+      .intensity = 2.,
       .position = {-1.64, -4.61, 0},
       .inner_angle = 40,
       .spot_direction = {-1, 1, 0},
@@ -241,7 +240,7 @@ void init_scene() {
   };
   g_scene_lightning_config.flashlight = graphics::Spotlight{
       .light_color = {1.0f, 1.0f, 1.0f},
-      .intensity = 3.0,
+      .intensity = 0.2,
       .inner_angle = 20,
       .outer_angle = 30,
   };
