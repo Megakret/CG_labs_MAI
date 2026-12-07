@@ -63,20 +63,6 @@ const graphics::Figure::Shape OCTAHEDRON_SHAPE = {
         }
 
 };
-const graphics::Figure::Shape FLOOR_SHAPE = {
-    .vertices =
-        std::vector<graphics::Vertex>{
-            {{-30.0f, 0.0f, -30.0f}, {0.0f, 1.0f, 0.0f}, {0.0f, 0.0f}},
-            {{30.0f, 0.0f, -30.0f}, {0.0f, 1.0f, 0.0f}, {1.0f, 0.0f}},
-            {{30.0f, 0.0f, 30.0f}, {0.0f, 1.0f, 0.0f}, {1.0f, 1.0f}},
-            {{-30.0f, 0.0f, 30.0f}, {0.0f, 1.0f, 0.0f}, {0.0f, 1.0f}},
-        },
-    .indices =
-        std::vector<uint16_t>{
-            0, 1, 2,
-            0, 2, 3,
-        },
-};
 std::unique_ptr<graphics::DescriptorPool> g_descriptor_pool;
 std::unique_ptr<graphics::DescriptorSet> g_scene_descriptor_set;
 std::unique_ptr<graphics::DescriptorSet> g_model_descriptor_set;
@@ -225,7 +211,6 @@ bool initialize() {
                                       {10, 10, 10});
   }
   SetStarterAnimation();
-  g_gameobject_manager->Instantiate(FLOOR_SHAPE, {0, -7, 0});
   g_point_lights.reserve(MAX_POINT_LIGHT_COUNT);
   g_spotlights.reserve(MAX_SPOTLIGHT_COUNT);
   init_scene();
@@ -260,12 +245,6 @@ void init_scene() {
   gameobjects[0]->material.specular_strength = {1, 1, 1};
   gameobjects[1]->material.specular_strength = {0, 0, 0};
   gameobjects[1]->material.shininess = 3.0;
-  auto &floor = gameobjects.back();
-  floor->position = {0, -7, 0};
-  floor->color = {0.55f, 0.55f, 0.6f};
-  floor->useTexture = false;
-  floor->material.shininess = 32.0f;
-  floor->material.specular_strength = {0.2f, 0.2f, 0.2f};
 
   g_scene_lightning_config.sunlight_color = {1.0f, 1.0f, 1.0f};
   g_scene_lightning_config.sunlight_direction = {-0.5f, -1.0f, -0.3f};
