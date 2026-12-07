@@ -22,63 +22,83 @@ Figure::Figure(const Shape &shape, graphics::DescriptorSet &descriptor_set)
       uniform_buffer(this->descriptor_set, FIGURE_BINDING),
       index_count(shape.indices.size()) {
   auto &context = graphics::internal::context;
-  // Vertex buffer
-  const VkBufferCreateInfo vertex_buffer_info{
+  const VkDeviceSize vertexSize =
+      shape.vertices.size() * sizeof(graphics::Vertex);
+  const VkDeviceSize indexSize = shape.indices.size() * sizeof(uint16_t);
+
+  const VkBufferCreateInfo vertexBufferInfo{
       .sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO,
-      .size = shape.vertices.size() * sizeof(graphics::Vertex),
-      .usage = VK_BUFFER_USAGE_VERTEX_BUFFER_BIT,
+      .size = vertexSize,
+      .usage = VK_BUFFER_USAGE_VERTEX_BUFFER_BIT |
+               VK_BUFFER_USAGE_TRANSFER_DST_BIT,
       .sharingMode = VK_SHARING_MODE_EXCLUSIVE};
-  const VmaAllocationCreateInfo vertex_buffer_allocation_info{
-      .flags = (VMA_ALLOCATION_CREATE_MAPPED_BIT |
-                VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT),
+  const VmaAllocationCreateInfo vertexAllocInfo{
       .usage = VMA_MEMORY_USAGE_AUTO};
-  if (vmaCreateBuffer(context.allocator, &vertex_buffer_info,
-                      &vertex_buffer_allocation_info, &vk_vertex_buffer,
-                      &vk_vertex_buffer_allocation, nullptr) != VK_SUCCESS) {
-    std::cerr << "Failed to create and allocate a vertex buffer\n";
-  }
-  if (vmaMapMemory(context.allocator, vk_vertex_buffer_allocation,
-                   reinterpret_cast<void **>(&vk_vertex_buffer_memory)) !=
-      VK_SUCCESS) {
-    std::cerr << "Failed to map vertex buffer memory\n";
+  if (vmaCreateBuffer(context.allocator, &vertexBufferInfo, &vertexAllocInfo,
+                      &vk_vertex_buffer, &vk_vertex_buffer_allocation,
+                      nullptr) != VK_SUCCESS) {
+    std::cerr << "Failed to create vertex buffer\n";
   }
 
-  // Index buffer
-  const VkBufferCreateInfo index_buffer_info{
+  const VkBufferCreateInfo indexBufferInfo{
       .sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO,
-      .size = shape.indices.size() * sizeof(uint16_t),
-      .usage = VK_BUFFER_USAGE_INDEX_BUFFER_BIT,
+      .size = indexSize,
+      .usage =
+          VK_BUFFER_USAGE_INDEX_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT,
       .sharingMode = VK_SHARING_MODE_EXCLUSIVE};
-  const VmaAllocationCreateInfo index_buffer_allocation_info{
+  const VmaAllocationCreateInfo indexAllocInfo{
+      .usage = VMA_MEMORY_USAGE_AUTO};
+  if (vmaCreateBuffer(context.allocator, &indexBufferInfo, &indexAllocInfo,
+                      &vk_index_buffer, &vk_index_buffer_allocation,
+                      nullptr) != VK_SUCCESS) {
+    std::cerr << "Failed to create index buffer\n";
+  }
+
+  const VkBufferCreateInfo stagingInfo{
+      .sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO,
+      .size = vertexSize + indexSize,
+      .usage = VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
+      .sharingMode = VK_SHARING_MODE_EXCLUSIVE};
+  const VmaAllocationCreateInfo stagingAllocInfo{
       .flags = (VMA_ALLOCATION_CREATE_MAPPED_BIT |
                 VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT),
       .usage = VMA_MEMORY_USAGE_AUTO};
-  if (vmaCreateBuffer(context.allocator, &index_buffer_info,
-                      &index_buffer_allocation_info, &vk_index_buffer,
-                      &vk_index_buffer_allocation, nullptr) != VK_SUCCESS) {
-    std::cerr << "Failed to create and allocate a vertex buffer\n";
+  VkBuffer stagingBuffer;
+  VmaAllocation stagingAllocation;
+  if (vmaCreateBuffer(context.allocator, &stagingInfo, &stagingAllocInfo,
+                      &stagingBuffer, &stagingAllocation,
+                      nullptr) != VK_SUCCESS) {
+    std::cerr << "Failed to create staging buffer\n";
   }
-  if (vmaMapMemory(context.allocator, vk_index_buffer_allocation,
-                   reinterpret_cast<void **>(&vk_index_buffer_memory)) !=
-      VK_SUCCESS) {
-    std::cerr << "Failed to map index buffer memory\n";
-  }
-  memcpy(vk_vertex_buffer_memory, shape.vertices.data(),
-         shape.vertices.size() * sizeof(graphics::Vertex));
-  memcpy(vk_index_buffer_memory, shape.indices.data(),
-         shape.indices.size() * sizeof(uint16_t));
+
+  void *mapped = nullptr;
+  vmaMapMemory(context.allocator, stagingAllocation, &mapped);
+  std::memcpy(mapped, shape.vertices.data(), vertexSize);
+  std::memcpy(static_cast<unsigned char *>(mapped) + vertexSize,
+              shape.indices.data(), indexSize);
+  vmaUnmapMemory(context.allocator, stagingAllocation);
+
+  graphics::internal::immediateSubmit([&](VkCommandBuffer commandBuffer) {
+    const VkBufferCopy vertexRegion{
+        .srcOffset = 0, .dstOffset = 0, .size = vertexSize};
+    vkCmdCopyBuffer(commandBuffer, stagingBuffer, vk_vertex_buffer, 1,
+                    &vertexRegion);
+    const VkBufferCopy indexRegion{
+        .srcOffset = vertexSize, .dstOffset = 0, .size = indexSize};
+    vkCmdCopyBuffer(commandBuffer, stagingBuffer, vk_index_buffer, 1,
+                    &indexRegion);
+  });
+
+  vmaDestroyBuffer(context.allocator, stagingBuffer, stagingAllocation);
   this->descriptor_set.Update();
 }
 Figure::~Figure() {
   auto &context = graphics::internal::context;
   if (vk_vertex_buffer != VK_NULL_HANDLE) {
-    vmaUnmapMemory(context.allocator, vk_vertex_buffer_allocation);
     vmaDestroyBuffer(context.allocator, vk_vertex_buffer,
                      vk_vertex_buffer_allocation);
   }
   if (vk_index_buffer != VK_NULL_HANDLE) {
-
-    vmaUnmapMemory(context.allocator, vk_index_buffer_allocation);
     vmaDestroyBuffer(context.allocator, vk_index_buffer,
                      vk_index_buffer_allocation);
   }
@@ -120,18 +140,14 @@ Figure::Figure(Figure &&other) noexcept
       uniform_buffer(std::move(other.uniform_buffer)) {
   vk_vertex_buffer = other.vk_vertex_buffer;
   vk_vertex_buffer_allocation = other.vk_vertex_buffer_allocation;
-  vk_vertex_buffer_memory = other.vk_vertex_buffer_memory;
   vk_index_buffer = other.vk_index_buffer;
   vk_index_buffer_allocation = other.vk_index_buffer_allocation;
-  vk_index_buffer_memory = other.vk_index_buffer_memory;
   index_count = other.index_count;
 
   other.vk_vertex_buffer = VK_NULL_HANDLE;
   other.vk_index_buffer = VK_NULL_HANDLE;
   other.vk_vertex_buffer_allocation = VK_NULL_HANDLE;
   other.vk_index_buffer_allocation = VK_NULL_HANDLE;
-  other.vk_vertex_buffer_memory = nullptr;
-  other.vk_index_buffer_memory = nullptr;
   other.index_count = 0;
 }
 void Figure::UpdateMaterial(const graphics::Material &material) {

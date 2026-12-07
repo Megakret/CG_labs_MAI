@@ -49,11 +49,9 @@ public:
 private:
   VkBuffer vk_vertex_buffer;
   VmaAllocation vk_vertex_buffer_allocation;
-  graphics::Vertex *vk_vertex_buffer_memory;
 
   VkBuffer vk_index_buffer;
   VmaAllocation vk_index_buffer_allocation;
-  uint16_t *vk_index_buffer_memory;
 
   graphics::DescriptorSet descriptor_set;
   UniformBuffer<UniformData> uniform_buffer;
