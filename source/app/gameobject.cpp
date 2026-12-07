@@ -1,13 +1,10 @@
 #include "gameobject.hpp"
-#include "graphics/descriptors.hpp"
 #include "graphics/figure.hpp"
-#include "graphics/graphics.hpp"
 #include <memory>
 
 namespace application {
-Gameobject::Gameobject(const graphics::Figure::Shape &shape,
-                       graphics::DescriptorSet &descriptor_set)
-    : figure(shape, descriptor_set) {}
+Gameobject::Gameobject(const graphics::Figure::Shape &shape, uint32_t slotIndex)
+    : slotIndex(slotIndex), figure(shape) {}
 graphics::FigureState Gameobject::GetFigureState() {
   return graphics::FigureState{.position = position,
                                .rotation = rotation,
@@ -16,10 +13,9 @@ graphics::FigureState Gameobject::GetFigureState() {
 }
 GameobjectPtr
 GameobjectManager::Instantiate(const graphics::Figure::Shape &shape) {
-  graphics::DescriptorSet descriptor_set =
-      pool.AllocateSet(graphics::g_figure_descriptor_layout);
+  uint32_t slotIndex = static_cast<uint32_t>(gameobjects.size());
   std::shared_ptr<Gameobject> ptr =
-      std::make_shared<Gameobject>(shape, descriptor_set);
+      std::make_shared<Gameobject>(shape, slotIndex);
   gameobjects.push_back(ptr);
   return ptr;
 }
@@ -46,4 +42,4 @@ GameobjectPtr GameobjectManager::Instantiate(
   ptr->color = color;
   return ptr;
 }
-}; // namespace application
+} // namespace application

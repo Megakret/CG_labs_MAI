@@ -87,14 +87,19 @@ void init_pipelines() {
               .stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT,
           },
       };
-  const std::array<VkDescriptorSetLayoutBinding, 1>
-  figure_layout_bindings{
+  const std::array<VkDescriptorSetLayoutBinding, 2> figure_layout_bindings{
           VkDescriptorSetLayoutBinding{
               .binding = 0,
-              .descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,
+              .descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC,
               .descriptorCount = 1,
               .stageFlags =
                   VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT,
+          },
+          VkDescriptorSetLayoutBinding{
+              .binding = 1,
+              .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
+              .descriptorCount = 1,
+              .stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT,
           },
       };
   std::array<VkDescriptorSetLayout, 2> descriptor_set_layouts{

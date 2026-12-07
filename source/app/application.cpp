@@ -28,14 +28,17 @@
 #include "graphics/graphics.hpp"
 #include "graphics/lightning.hpp"
 #include "graphics/storage_buffer.hpp"
+#include "graphics/texture.hpp"
 #include "graphics/uniform_buffer.hpp"
 #include "loaders/obj_loader.hpp"
+#include "loaders/png_loader.hpp"
 
 namespace application {
 #define GLM_FORCE_DEPTH_ZERO_TO_ONE
 const uint32_t SCENE_SET_ID = 0;
 const uint32_t SCENE_UNIFORM_BINDING = 0;
 const std::filesystem::path TEST_OBJ_FILENAME = "models/viking_room.obj";
+const std::filesystem::path TEXTURE_FILENAME = "models/viking_room_tex.png";
 const graphics::Figure::Shape OCTAHEDRON_SHAPE = {
     .vertices =
         std::vector<graphics::Vertex>{
@@ -61,7 +64,11 @@ const graphics::Figure::Shape OCTAHEDRON_SHAPE = {
 };
 std::unique_ptr<graphics::DescriptorPool> g_descriptor_pool;
 std::unique_ptr<graphics::DescriptorSet> g_scene_descriptor_set;
+std::unique_ptr<graphics::DescriptorSet> g_model_descriptor_set;
 std::unique_ptr<GameobjectManager> g_gameobject_manager;
+std::unique_ptr<graphics::DynamicUniformBuffer<graphics::ModelProperties>>
+    g_model_properties;
+std::unique_ptr<graphics::Texture> g_albedo_texture;
 struct SceneBuffer {
   float view_projection_matrix[4][4];
   graphics::SceneLightning lightning;
@@ -102,41 +109,83 @@ const uint32_t GAMEOBJECT_COUNT = 100;
 void init_scene();
 bool initialize() {
   graphics::init_pipelines();
-  const std::vector<VkDescriptorPoolSize> descriptor_pool_sizes{
+  const std::vector<VkDescriptorPoolSize> descriptorPoolSizes{
       VkDescriptorPoolSize{.type = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,
-                           .descriptorCount = GAMEOBJECT_COUNT + 1},
+                           .descriptorCount = 1},
       VkDescriptorPoolSize{
           .type = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
           .descriptorCount =
-              static_cast<uint32_t>(graphics::STORAGE_BUFFER_COUNT),
-      }};
+              static_cast<uint32_t>(graphics::STORAGE_BUFFER_COUNT)},
+      VkDescriptorPoolSize{.type = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC,
+                           .descriptorCount = 1},
+      VkDescriptorPoolSize{.type = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
+                           .descriptorCount = 1}};
   g_descriptor_pool = std::make_unique<graphics::DescriptorPool>(
-      descriptor_pool_sizes,
-      GAMEOBJECT_COUNT + graphics::STORAGE_BUFFER_COUNT + 1);
-  graphics::DescriptorSet scene_set =
+      descriptorPoolSizes, 2);
+  graphics::DescriptorSet sceneSet =
       g_descriptor_pool->AllocateSet(graphics::g_scene_descriptor_layout);
-  // Scene
   g_scene_uniform_buffer =
       std::make_unique<graphics::UniformBuffer<SceneBuffer>>(
-          scene_set, SCENE_UNIFORM_BINDING);
+          sceneSet, SCENE_UNIFORM_BINDING);
   g_point_lights_buffer =
       std::make_unique<graphics::StorageBuffer<graphics::PointLight>>(
-          scene_set, MAX_POINT_LIGHT_COUNT, POINT_LIGHT_BINDING);
+          sceneSet, MAX_POINT_LIGHT_COUNT, POINT_LIGHT_BINDING);
   g_spotlights_buffer =
       std::make_unique<graphics::StorageBuffer<graphics::Spotlight>>(
-          scene_set, MAX_SPOTLIGHT_COUNT, SPOTLIGHT_BINDING);
-  scene_set.Update();
+          sceneSet, MAX_SPOTLIGHT_COUNT, SPOTLIGHT_BINDING);
+  sceneSet.Update();
   g_scene_descriptor_set =
-      std::make_unique<graphics::DescriptorSet>(std::move(scene_set));
-  g_gameobject_manager = std::make_unique<GameobjectManager>(
-      *g_descriptor_pool, graphics::g_figure_descriptor_layout);
-  // Models
+      std::make_unique<graphics::DescriptorSet>(std::move(sceneSet));
+
+  g_model_properties = std::make_unique<
+      graphics::DynamicUniformBuffer<graphics::ModelProperties>>(
+      GAMEOBJECT_COUNT);
+  auto image = loaders::LoadImage(TEXTURE_FILENAME);
+  if (!image) {
+    std::cerr << "Failed to load texture: " << image.error() << "\n";
+    return false;
+  }
+  const VkSamplerCreateInfo samplerInfo{
+      .sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO,
+      .magFilter = VK_FILTER_LINEAR,
+      .minFilter = VK_FILTER_LINEAR,
+      .mipmapMode = VK_SAMPLER_MIPMAP_MODE_LINEAR,
+      .addressModeU = VK_SAMPLER_ADDRESS_MODE_REPEAT,
+      .addressModeV = VK_SAMPLER_ADDRESS_MODE_REPEAT,
+      .addressModeW = VK_SAMPLER_ADDRESS_MODE_REPEAT,
+      .mipLodBias = 0.0f,
+      .anisotropyEnable = VK_FALSE,
+      .maxAnisotropy = 1.0f,
+      .compareEnable = VK_FALSE,
+      .compareOp = VK_COMPARE_OP_ALWAYS,
+      .minLod = 0.0f,
+      .maxLod = 0.0f,
+      .borderColor = VK_BORDER_COLOR_INT_OPAQUE_BLACK,
+      .unnormalizedCoordinates = VK_FALSE};
+  g_albedo_texture = std::make_unique<graphics::Texture>(
+      image->width, image->height, image->pixels, samplerInfo);
+
+  graphics::DescriptorSet modelSet =
+      g_descriptor_pool->AllocateSet(graphics::g_figure_descriptor_layout);
+  modelSet.DeferUpdate(graphics::FIGURE_BINDING,
+                       VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC,
+                       g_model_properties->GetDescriptorInfo());
+  const VkDescriptorImageInfo imageInfo{
+      .sampler = g_albedo_texture->GetSampler(),
+      .imageView = g_albedo_texture->GetImageView(),
+      .imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+  modelSet.DeferUpdate(graphics::ALBEDO_SAMPLER_BINDING,
+                       VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, imageInfo);
+  modelSet.Update();
+  g_model_descriptor_set =
+      std::make_unique<graphics::DescriptorSet>(std::move(modelSet));
+
+  g_gameobject_manager = std::make_unique<GameobjectManager>();
   g_gameobject_manager->gameobjects.reserve(GAMEOBJECT_COUNT);
   graphics::Figure::Shape octahedron = OCTAHEDRON_SHAPE;
   graphics::GenerateNormals(octahedron);
   graphics::GenerateTexCoords(octahedron);
   g_gameobject_manager->Instantiate(octahedron, {0, -5, 0});
-  // Loading test model
   auto shapes = loaders::load_models_obj(TEST_OBJ_FILENAME);
   for (auto &shape : shapes) {
     g_gameobject_manager->Instantiate(shape, {0, 0, 0}, {90, 0, 0},
@@ -171,10 +220,8 @@ void init_scene() {
 
   auto &gameobjects = g_gameobject_manager->gameobjects;
   gameobjects[0]->position = {0, -5, 0};
-  gameobjects[0]->material.albedo = {1, 203.0 / 255.0, 0};
   gameobjects[0]->material.shininess = 50.0f;
   gameobjects[0]->material.specular_strength = {1, 1, 1};
-  gameobjects[1]->material.albedo = {216.0 / 255.0, 154.0 / 255.0, 3.0 / 255.0};
   gameobjects[1]->material.specular_strength = {179.0 / 255.0, 179.0 / 255.0,
                                                 179.0 / 255.0};
   gameobjects[1]->material.shininess = 3.0;
@@ -205,6 +252,9 @@ void shutdown() {
   vkDestroyPipelineLayout(context.device, graphics::triangle_pipeline_layout,
                           nullptr);
   g_gameobject_manager = nullptr;
+  g_model_descriptor_set = nullptr;
+  g_albedo_texture = nullptr;
+  g_model_properties = nullptr;
   g_scene_uniform_buffer = nullptr;
   g_point_lights_buffer = nullptr;
   g_spotlights_buffer = nullptr;
@@ -357,7 +407,6 @@ void ImGui_update() {
     }
     if (ImGui::CollapsingHeader("Material")) {
       auto &material = gameobject->material;
-      ImGui::ColorEdit3("Albedo", material.albedo.data());
       ImGui::ColorEdit3("Specular strength", material.specular_strength.data());
       ImGui::InputFloat("Shininess", &material.shininess);
     }
@@ -557,10 +606,30 @@ void render(const graphics::internal::FrameData &fd) {
   }
   for (GameobjectPtr gameobject : g_gameobject_manager->gameobjects) {
     auto &figure = gameobject->figure;
-    figure.Bind(fd.command_buffer, graphics::triangle_pipeline_layout);
-    figure.UpdateFigure(gameobject->position, gameobject->rotation,
-                        gameobject->scale, gameobject->color);
-    figure.UpdateMaterial(gameobject->material);
+    auto *props = g_model_properties->GetSlot(gameobject->slotIndex);
+    glm::mat4 moveMatrix =
+        glm::translate(glm::mat4(1.0f), glm::make_vec3(gameobject->position.data()));
+    glm::mat4 scaleMatrix =
+        glm::scale(glm::mat4(1.0f), glm::make_vec3(gameobject->scale.data()));
+    glm::mat4 rotationMatrix =
+        glm::rotate(glm::mat4(1.0f), glm::radians(gameobject->rotation[0]),
+                    glm::vec3(1.0f, 0.0f, 0.0f));
+    rotationMatrix =
+        glm::rotate(rotationMatrix, glm::radians(gameobject->rotation[1]),
+                    glm::vec3(0.0f, 1.0f, 0.0f));
+    rotationMatrix =
+        glm::rotate(rotationMatrix, glm::radians(gameobject->rotation[2]),
+                    glm::vec3(0.0f, 0.0f, 1.0f));
+    glm::mat4 model = moveMatrix * scaleMatrix * rotationMatrix;
+    memcpy(props->model.data(), glm::value_ptr(model), sizeof(props->model));
+    props->mainColor = {gameobject->color[0], gameobject->color[1],
+                        gameobject->color[2], 1.0f};
+    props->specularStrength = gameobject->material.specular_strength;
+    props->shininess = gameobject->material.shininess;
+    figure.Bind(fd.command_buffer, graphics::triangle_pipeline_layout,
+                *g_model_descriptor_set,
+                static_cast<uint32_t>(
+                    g_model_properties->SlotOffset(gameobject->slotIndex)));
     figure.Draw(fd.command_buffer);
   }
   // finalize the render pass

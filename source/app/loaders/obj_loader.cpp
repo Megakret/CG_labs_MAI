@@ -2,14 +2,12 @@
 
 #include <cstdint>
 #include <format>
+#include <iostream>
 #include <map>
 #include <tuple>
 
 #define TINYOBJLOADER_IMPLEMENTATION
 #include <tiny_obj_loader.h>
-
-#include "glm/ext/vector_float3.hpp"
-#include "glm/gtc/type_ptr.hpp"
 
 namespace loaders {
 std::vector<graphics::Figure::Shape>

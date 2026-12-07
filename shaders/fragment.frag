@@ -5,12 +5,14 @@ layout(location = 1) in vec3 in_world_position;
 layout(location = 2) in vec2 in_tex_coord;
 layout(location = 0) out vec4 outFragColor;
 
-struct Material {
-    vec3 albedo;
-    float b;
+layout(set = 1, binding = 1) uniform sampler2D albedo_sampler;
+layout(std140, set = 1, binding = 0) uniform ModelProperties {
+    mat4 model;
+    vec4 main_color;
     vec3 specular_strength;
     float shininess;
-};
+} model_properties;
+
 struct PointLight {
     vec3 light_color;
     float intensity;
@@ -52,17 +54,13 @@ layout(std430, set = 0, binding = 1) readonly buffer PointLightBuffer {
 layout(std430, set = 0, binding = 2) readonly buffer SpotlightBuffer {
     Spotlight[] lights;
 } spotlights;
-layout(std140, set = 1, binding = 0) uniform FigureUniform {
-    mat4 model;
-    vec3 main_color;
-    float a;
-    Material material;
-} figure_uniforms;
+
+vec3 albedo_color;
 vec3 CalculateLight(vec3 N, vec3 to_camera, vec3 to_light) {
     vec3 H = normalize(to_light + to_camera);
     float diff = max(dot(N, to_light), 0);
-    vec3 diffuse = (diff * figure_uniforms.material.albedo);
-    vec3 specular = figure_uniforms.material.specular_strength * pow(max(dot(N, H), 0), max(figure_uniforms.material.shininess, 0.1f));
+    vec3 diffuse = diff * albedo_color;
+    vec3 specular = model_properties.specular_strength * pow(max(dot(N, H), 0), max(model_properties.shininess, 0.1f));
     return diffuse + specular;
 }
 vec3 CalculateSunlight(vec3 N, vec3 to_camera) {
@@ -90,7 +88,8 @@ vec3 CalculateSpotlight(vec3 N, vec3 to_camera, Spotlight light) {
 }
 void main()
 {
-    vec3 ambient = scene.lightning.ambient * scene.lightning.ambient_strength;
+    albedo_color = texture(albedo_sampler, in_tex_coord).rgb * model_properties.main_color.rgb;
+    vec3 ambient = scene.lightning.ambient * scene.lightning.ambient_strength * albedo_color;
     vec3 output_light = ambient;
     vec3 N = normalize(in_normal);
     vec3 to_camera = normalize(scene.lightning.view_position - in_world_position);

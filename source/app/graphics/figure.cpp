@@ -1,26 +1,20 @@
 #include "figure.hpp"
 
 #include <cmath>
+#include <cstring>
 #include <iostream>
-#include <string.h>
 
-#include "descriptors.hpp"
-#include "glm/ext/matrix_float4x4.hpp"
-#include "glm/ext/matrix_transform.hpp"
+#include "glm/ext/scalar_constants.hpp"
 #include "glm/ext/vector_float3.hpp"
 #include "glm/geometric.hpp"
 #include "glm/gtc/type_ptr.hpp"
-#include "glm/trigonometric.hpp"
 
 #include <vulkan/vulkan_core.h>
 
 #include "../../graphics_internal.hpp"
-#include "material.hpp"
+
 namespace graphics {
-Figure::Figure(const Shape &shape, graphics::DescriptorSet &descriptor_set)
-    : descriptor_set(std::move(descriptor_set)),
-      uniform_buffer(this->descriptor_set, FIGURE_BINDING),
-      index_count(shape.indices.size()) {
+Figure::Figure(const Shape &shape) : indexCount(shape.indices.size()) {
   auto &context = graphics::internal::context;
   const VkDeviceSize vertexSize =
       shape.vertices.size() * sizeof(graphics::Vertex);
@@ -35,7 +29,7 @@ Figure::Figure(const Shape &shape, graphics::DescriptorSet &descriptor_set)
   const VmaAllocationCreateInfo vertexAllocInfo{
       .usage = VMA_MEMORY_USAGE_AUTO};
   if (vmaCreateBuffer(context.allocator, &vertexBufferInfo, &vertexAllocInfo,
-                      &vk_vertex_buffer, &vk_vertex_buffer_allocation,
+                      &vertexBuffer, &vertexAllocation,
                       nullptr) != VK_SUCCESS) {
     std::cerr << "Failed to create vertex buffer\n";
   }
@@ -46,11 +40,9 @@ Figure::Figure(const Shape &shape, graphics::DescriptorSet &descriptor_set)
       .usage =
           VK_BUFFER_USAGE_INDEX_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT,
       .sharingMode = VK_SHARING_MODE_EXCLUSIVE};
-  const VmaAllocationCreateInfo indexAllocInfo{
-      .usage = VMA_MEMORY_USAGE_AUTO};
+  const VmaAllocationCreateInfo indexAllocInfo{.usage = VMA_MEMORY_USAGE_AUTO};
   if (vmaCreateBuffer(context.allocator, &indexBufferInfo, &indexAllocInfo,
-                      &vk_index_buffer, &vk_index_buffer_allocation,
-                      nullptr) != VK_SUCCESS) {
+                      &indexBuffer, &indexAllocation, nullptr) != VK_SUCCESS) {
     std::cerr << "Failed to create index buffer\n";
   }
 
@@ -81,78 +73,27 @@ Figure::Figure(const Shape &shape, graphics::DescriptorSet &descriptor_set)
   graphics::internal::immediateSubmit([&](VkCommandBuffer commandBuffer) {
     const VkBufferCopy vertexRegion{
         .srcOffset = 0, .dstOffset = 0, .size = vertexSize};
-    vkCmdCopyBuffer(commandBuffer, stagingBuffer, vk_vertex_buffer, 1,
+    vkCmdCopyBuffer(commandBuffer, stagingBuffer, vertexBuffer, 1,
                     &vertexRegion);
     const VkBufferCopy indexRegion{
         .srcOffset = vertexSize, .dstOffset = 0, .size = indexSize};
-    vkCmdCopyBuffer(commandBuffer, stagingBuffer, vk_index_buffer, 1,
-                    &indexRegion);
+    vkCmdCopyBuffer(commandBuffer, stagingBuffer, indexBuffer, 1, &indexRegion);
   });
 
   vmaDestroyBuffer(context.allocator, stagingBuffer, stagingAllocation);
-  this->descriptor_set.Update();
 }
-Figure::~Figure() {
-  auto &context = graphics::internal::context;
-  if (vk_vertex_buffer != VK_NULL_HANDLE) {
-    vmaDestroyBuffer(context.allocator, vk_vertex_buffer,
-                     vk_vertex_buffer_allocation);
-  }
-  if (vk_index_buffer != VK_NULL_HANDLE) {
-    vmaDestroyBuffer(context.allocator, vk_index_buffer,
-                     vk_index_buffer_allocation);
-  }
-}
-void Figure::Bind(VkCommandBuffer command_buffer,
-                  VkPipelineLayout pipeline_layout) {
+Figure::Figure(Figure &&other) noexcept {
+  vertexBuffer = other.vertexBuffer;
+  vertexAllocation = other.vertexAllocation;
+  indexBuffer = other.indexBuffer;
+  indexAllocation = other.indexAllocation;
+  indexCount = other.indexCount;
 
-  VkDeviceSize offset = 0;
-  vkCmdBindVertexBuffers(command_buffer, 0, 1, &vk_vertex_buffer, &offset);
-  vkCmdBindIndexBuffer(command_buffer, vk_index_buffer, 0,
-                       VK_INDEX_TYPE_UINT16);
-  descriptor_set.Bind(command_buffer, pipeline_layout, FIGURE_SET_ID);
-}
-void Figure::Draw(VkCommandBuffer command_buffer) {
-  vkCmdDrawIndexed(command_buffer, index_count, 1, 0, 0, 0);
-}
-void Figure::UpdateFigure(const std::array<float, 3> &position,
-                          const std::array<float, 3> &rotation,
-                          const std::array<float, 3> &scale,
-                          const std::array<float, 3> &color) {
-
-  glm::mat4 move_matrix =
-      glm::translate(glm::mat4(1.0f), glm::make_vec3(position.data()));
-  glm::mat4 scaling_matrix =
-      glm::scale(glm::mat4(1.0f), glm::make_vec3(scale.data()));
-  glm::mat4 rotation_matrix = glm::rotate(
-      glm::mat4(1.0f), glm::radians(rotation[0]), glm::vec3(1.0f, 0.0f, 0.0f));
-  rotation_matrix = glm::rotate(rotation_matrix, glm::radians(rotation[1]),
-                                glm::vec3(0.0f, 1.0f, 0.0f));
-  rotation_matrix = glm::rotate(rotation_matrix, glm::radians(rotation[2]),
-                                glm::vec3(0.0f, 0.0f, 1.0f));
-  glm::mat4 model = move_matrix * scaling_matrix * rotation_matrix;
-  memcpy(uniform_buffer.GetPtr()->model, glm::value_ptr(model),
-         sizeof(UniformData::model));
-  memcpy(uniform_buffer.GetPtr()->color, color.data(), sizeof(color));
-}
-Figure::Figure(Figure &&other) noexcept
-    : descriptor_set(std::move(other.descriptor_set)),
-      uniform_buffer(std::move(other.uniform_buffer)) {
-  vk_vertex_buffer = other.vk_vertex_buffer;
-  vk_vertex_buffer_allocation = other.vk_vertex_buffer_allocation;
-  vk_index_buffer = other.vk_index_buffer;
-  vk_index_buffer_allocation = other.vk_index_buffer_allocation;
-  index_count = other.index_count;
-
-  other.vk_vertex_buffer = VK_NULL_HANDLE;
-  other.vk_index_buffer = VK_NULL_HANDLE;
-  other.vk_vertex_buffer_allocation = VK_NULL_HANDLE;
-  other.vk_index_buffer_allocation = VK_NULL_HANDLE;
-  other.index_count = 0;
-}
-void Figure::UpdateMaterial(const graphics::Material &material) {
-  auto ptr = uniform_buffer.GetPtr();
-  memcpy(&(ptr->material), &material, sizeof(ptr->material));
+  other.vertexBuffer = VK_NULL_HANDLE;
+  other.indexBuffer = VK_NULL_HANDLE;
+  other.vertexAllocation = VK_NULL_HANDLE;
+  other.indexAllocation = VK_NULL_HANDLE;
+  other.indexCount = 0;
 }
 Figure &Figure::operator=(Figure &&other) noexcept {
   if (this != &other) {
@@ -160,6 +101,26 @@ Figure &Figure::operator=(Figure &&other) noexcept {
     new (this) Figure(std::move(other));
   }
   return *this;
+}
+Figure::~Figure() {
+  auto &context = graphics::internal::context;
+  if (vertexBuffer != VK_NULL_HANDLE) {
+    vmaDestroyBuffer(context.allocator, vertexBuffer, vertexAllocation);
+  }
+  if (indexBuffer != VK_NULL_HANDLE) {
+    vmaDestroyBuffer(context.allocator, indexBuffer, indexAllocation);
+  }
+}
+void Figure::Bind(VkCommandBuffer commandBuffer, VkPipelineLayout pipelineLayout,
+                  const DescriptorSet &descriptorSet, uint32_t dynamicOffset) {
+  VkDeviceSize offset = 0;
+  vkCmdBindVertexBuffers(commandBuffer, 0, 1, &vertexBuffer, &offset);
+  vkCmdBindIndexBuffer(commandBuffer, indexBuffer, 0, VK_INDEX_TYPE_UINT16);
+  descriptorSet.BindDynamic(commandBuffer, pipelineLayout, FIGURE_SET_ID,
+                            dynamicOffset);
+}
+void Figure::Draw(VkCommandBuffer commandBuffer) {
+  vkCmdDrawIndexed(commandBuffer, indexCount, 1, 0, 0, 0);
 }
 void GenerateNormals(Figure::Shape &shape) {
   std::vector<glm::vec3> positions(shape.vertices.size());
@@ -171,11 +132,11 @@ void GenerateNormals(Figure::Shape &shape) {
     size_t idx1 = shape.indices[triag * 3 + 0];
     size_t idx2 = shape.indices[triag * 3 + 1];
     size_t idx3 = shape.indices[triag * 3 + 2];
-    glm::vec3 normal_to_add = glm::cross(positions[idx2] - positions[idx1],
-                                         positions[idx3] - positions[idx1]);
-    normals[idx1] += normal_to_add;
-    normals[idx2] += normal_to_add;
-    normals[idx3] += normal_to_add;
+    glm::vec3 normalToAdd = glm::cross(positions[idx2] - positions[idx1],
+                                       positions[idx3] - positions[idx1]);
+    normals[idx1] += normalToAdd;
+    normals[idx2] += normalToAdd;
+    normals[idx3] += normalToAdd;
   }
   for (size_t i = 0; i < normals.size(); ++i) {
     auto &normal = normals[i];
@@ -192,4 +153,4 @@ void GenerateTexCoords(Figure::Shape &shape) {
     vertex.texCoord = {u, v};
   }
 }
-}; // namespace graphics
+} // namespace graphics
