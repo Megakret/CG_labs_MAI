@@ -32,9 +32,9 @@ load_models_obj(std::filesystem::path model_path) {
     for (const auto &index : obj_shape.mesh.indices) {
       uint16_t vertex_index = index.vertex_index;
       uint16_t normal_index = index.normal_index;
-      uint16_t texcoord_index = index.texcoord_index;
+      uint16_t texcoordIndex = index.texcoord_index;
       auto [it, inserted] = obj_to_engine_indices.insert(
-          {{vertex_index, normal_index, texcoord_index},
+          {{vertex_index, normal_index, texcoordIndex},
            static_cast<uint16_t>(shape.vertices.size())});
       graphics::Vertex vertex;
       for (int i = 0; i < 3; i++) {
@@ -46,8 +46,8 @@ load_models_obj(std::filesystem::path model_path) {
         }
       }
       if (index.texcoord_index >= 0) {
-        vertex.tex_coord[0] = attrib.texcoords[2 * index.texcoord_index + 0];
-        vertex.tex_coord[1] = attrib.texcoords[2 * index.texcoord_index + 1];
+        vertex.texCoord[0] = attrib.texcoords[2 * index.texcoord_index + 0];
+        vertex.texCoord[1] = attrib.texcoords[2 * index.texcoord_index + 1];
       }
       if (inserted) {
         shape.vertices.push_back(vertex);

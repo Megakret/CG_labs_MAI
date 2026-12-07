@@ -139,7 +139,7 @@ void init_pipelines() {
       VkVertexInputAttributeDescription{.location = 2,
                                         .binding = 0,
                                         .format = VK_FORMAT_R32G32_SFLOAT,
-                                        .offset = offsetof(Vertex, tex_coord)}};
+                                        .offset = offsetof(Vertex, texCoord)}};
   pipelineBuilder.vertex_input_info = vertex_input_state_create_info(
       std::span(bindings), std::span(attributes));
 

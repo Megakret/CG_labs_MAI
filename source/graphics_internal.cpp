@@ -454,6 +454,12 @@ bool initialize(GLFWwindow *const window) {
   context.physical_device = vkb_device.physical_device;
   context.device = vkb_device.device;
 
+  VkPhysicalDeviceProperties physicalDeviceProperties;
+  vkGetPhysicalDeviceProperties(context.physical_device,
+                                &physicalDeviceProperties);
+  context.minUniformBufferOffsetAlignment =
+      physicalDeviceProperties.limits.minUniformBufferOffsetAlignment;
+
   if (auto result = vkb_device.get_queue(vkb::QueueType::graphics); result) {
     context.graphics_queue = result.value();
   } else {
@@ -827,6 +833,32 @@ void submitAndPresent() {
   } else if (result != VK_SUCCESS) {
     std::cerr << "Failed to present Vulkan swapchain image\n";
   }
+}
+
+void immediateSubmit(std::function<void(VkCommandBuffer)> &&record) {
+  const VkCommandBufferAllocateInfo allocateInfo{
+      .sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO,
+      .commandPool = vk_command_pool,
+      .level = VK_COMMAND_BUFFER_LEVEL_PRIMARY,
+      .commandBufferCount = 1};
+  VkCommandBuffer commandBuffer;
+  vkAllocateCommandBuffers(context.device, &allocateInfo, &commandBuffer);
+
+  const VkCommandBufferBeginInfo beginInfo{
+      .sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO,
+      .flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT};
+  vkBeginCommandBuffer(commandBuffer, &beginInfo);
+  record(commandBuffer);
+  vkEndCommandBuffer(commandBuffer);
+
+  const VkSubmitInfo submitInfo{
+      .sType = VK_STRUCTURE_TYPE_SUBMIT_INFO,
+      .commandBufferCount = 1,
+      .pCommandBuffers = &commandBuffer};
+  vkQueueSubmit(context.graphics_queue, 1, &submitInfo, VK_NULL_HANDLE);
+  vkQueueWaitIdle(context.graphics_queue);
+
+  vkFreeCommandBuffers(context.device, vk_command_pool, 1, &commandBuffer);
 }
 
 } // namespace graphics::internal

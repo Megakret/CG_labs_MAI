@@ -19,7 +19,7 @@ void init_pipelines();
 struct Vertex {
   std::array<float, 3> position;
   std::array<float, 3> normal;
-  std::array<float, 2> tex_coord;
+  std::array<float, 2> texCoord;
 };
 
 class PipelineBuilder {

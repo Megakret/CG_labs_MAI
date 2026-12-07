@@ -12,7 +12,9 @@ source/app/graphics/figure.cpp
 source/app/graphics/camera.cpp
 source/app/gameobject.cpp
 source/app/loaders/obj_loader.cpp
+source/app/loaders/png_loader.cpp
 source/app/graphics/descriptors.cpp
+source/app/graphics/texture.cpp
 third_party/lodepng.cpp
 )
 

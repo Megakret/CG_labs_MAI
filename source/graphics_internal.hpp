@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <functional>
 
 #include <vulkan/vulkan_core.h>
 
@@ -23,6 +24,8 @@ struct Context {
 	VkExtent2D swapchain_extent;
 
 	VkRenderPass render_pass;
+
+	VkDeviceSize minUniformBufferOffsetAlignment;
 };
 
 struct FrameData {
@@ -39,5 +42,7 @@ void resize(uint32_t width, uint32_t height);
 
 FrameData prepare();
 void submitAndPresent();
+
+void immediateSubmit(std::function<void(VkCommandBuffer)>&& record);
 
 } // namespace graphics::internal

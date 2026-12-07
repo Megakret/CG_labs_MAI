@@ -173,7 +173,7 @@ void GenerateTexCoords(Figure::Shape &shape) {
     glm::vec3 p = glm::normalize(glm::make_vec3(vertex.position.data()));
     float u = 0.5f + std::atan2(p.z, p.x) / (2.0f * glm::pi<float>());
     float v = 0.5f - std::asin(p.y) / glm::pi<float>();
-    vertex.tex_coord = {u, v};
+    vertex.texCoord = {u, v};
   }
 }
 }; // namespace graphics

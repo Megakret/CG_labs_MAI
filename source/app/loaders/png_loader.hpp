@@ -1,11 +1,16 @@
 #pragma once
 
 #include <cstdint>
+#include <expected>
 #include <filesystem>
-#include<expected>
+#include <string>
 #include <vector>
 
-namespace loaders{
-std::expected<std::vector<unsigned char>, bool> LoadImage(uint32_t width, uint32_t height,
-                                           std::filesystem::path imagePath);
-}
+namespace loaders {
+struct ImageData {
+  uint32_t width = 0;
+  uint32_t height = 0;
+  std::vector<unsigned char> pixels;
+};
+std::expected<ImageData, std::string> LoadImage(std::filesystem::path imagePath);
+} // namespace loaders
