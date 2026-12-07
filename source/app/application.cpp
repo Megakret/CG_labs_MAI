@@ -221,14 +221,14 @@ void init_scene() {
   g_point_lights.emplace_back();
   g_spotlights.emplace_back();
   auto &light1 = g_point_lights[0];
-  light1.intensity = 0.5f;
+  light1.intensity = 0.0f;
   light1.light_color = {1.0f, 1.0f, 1.0f};
   light1.linear_term = 0.22;
   light1.quadratic_term = 0.2;
   light1.position = {-2.45, -6.56, 6.23};
 
   auto &light2 = g_point_lights[1];
-  light2.intensity = 0.5f;
+  light2.intensity = 0.0f;
   light2.light_color = {1.0f, 1.0f, 1.0f};
   light2.linear_term = 0.22;
   light2.quadratic_term = 0.2;
@@ -247,11 +247,11 @@ void init_scene() {
   gameobjects[1]->material.shininess = 3.0;
 
   g_scene_lightning_config.sunlight_color = {1.0f, 1.0f, 1.0f};
-  g_scene_lightning_config.sunlight_direction = {-0.5f, -1.0f, -0.3f};
+  g_scene_lightning_config.sunlight_direction = {-0.5f, 1.0f,0};
   g_scene_lightning_config.sunlight_intensity = 0.5f;
   g_spotlights[0] = {
       .light_color = {1.0f, 1.0f, 1.0f},
-      .intensity = 2.,
+      .intensity = 0.,
       .position = {-1.64, -4.61, 0},
       .inner_angle = 40,
       .spot_direction = {-1, 1, 0},
@@ -259,7 +259,7 @@ void init_scene() {
   };
   g_scene_lightning_config.flashlight = graphics::Spotlight{
       .light_color = {1.0f, 1.0f, 1.0f},
-      .intensity = 0.2,
+      .intensity = 0.0,
       .inner_angle = 20,
       .outer_angle = 30,
   };
