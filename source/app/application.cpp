@@ -203,35 +203,36 @@ void init_scene() {
   g_spotlights.emplace_back();
   auto &light1 = g_point_lights[0];
   light1.intensity = 0.5f;
-  light1.light_color = {250.0 / 255.0, 125.0 / 255.0, 0.0};
+  light1.light_color = {1.0f, 1.0f, 1.0f};
   light1.linear_term = 0.22;
   light1.quadratic_term = 0.2;
   light1.position = {-2.45, -6.56, 6.23};
 
   auto &light2 = g_point_lights[1];
   light2.intensity = 0.5f;
-  light2.light_color = {250.0 / 255.0, 125.0 / 255.0, 0.0};
+  light2.light_color = {1.0f, 1.0f, 1.0f};
   light2.linear_term = 0.22;
   light2.quadratic_term = 0.2;
   light2.position = {-2.59, -6.23, -5.649};
 
-  g_scene_lightning_config.ambient = {1.0 / 255.0, 5.0 / 255.0, 30.0 / 255.0};
-  g_scene_lightning_config.ambient_strength = 0.05;
+  g_scene_lightning_config.ambient = {0.2f, 0.2f, 0.2f};
+  g_scene_lightning_config.ambient_strength = 0.15;
 
   auto &gameobjects = g_gameobject_manager->gameobjects;
   gameobjects[0]->position = {0, -5, 0};
+  gameobjects[0]->color = {1.0f, 0.8f, 0.0f};
+  gameobjects[0]->useTexture = false;
   gameobjects[0]->material.shininess = 50.0f;
   gameobjects[0]->material.specular_strength = {1, 1, 1};
   gameobjects[1]->material.specular_strength = {179.0 / 255.0, 179.0 / 255.0,
                                                 179.0 / 255.0};
   gameobjects[1]->material.shininess = 3.0;
 
-  g_scene_lightning_config.sunlight_color = {23.0 / 255.0, 224.0 / 255.0,
-                                             130.0 / 255.0};
+  g_scene_lightning_config.sunlight_color = {1.0f, 1.0f, 1.0f};
   g_scene_lightning_config.sunlight_direction = {-1, 1, 0};
-  g_scene_lightning_config.sunlight_intensity = 0.03;
+  g_scene_lightning_config.sunlight_intensity = 0.1;
   g_spotlights[0] = {
-      .light_color = {0, 1, 210.0 / 255.0},
+      .light_color = {1.0f, 1.0f, 1.0f},
       .intensity = 2,
       .position = {-1.64, -4.61, 0},
       .inner_angle = 40,
@@ -239,8 +240,8 @@ void init_scene() {
       .outer_angle = 50,
   };
   g_scene_lightning_config.flashlight = graphics::Spotlight{
-      .light_color = {244.0 / 255.0, 231.0 / 255.0, 19.0 / 255.0},
-      .intensity = 7.0,
+      .light_color = {1.0f, 1.0f, 1.0f},
+      .intensity = 3.0,
       .inner_angle = 20,
       .outer_angle = 30,
   };
@@ -623,7 +624,7 @@ void render(const graphics::internal::FrameData &fd) {
     glm::mat4 model = moveMatrix * scaleMatrix * rotationMatrix;
     memcpy(props->model.data(), glm::value_ptr(model), sizeof(props->model));
     props->mainColor = {gameobject->color[0], gameobject->color[1],
-                        gameobject->color[2], 1.0f};
+                        gameobject->color[2], gameobject->useTexture ? 1.0f : 0.0f};
     props->specularStrength = gameobject->material.specular_strength;
     props->shininess = gameobject->material.shininess;
     figure.Bind(fd.command_buffer, graphics::triangle_pipeline_layout,

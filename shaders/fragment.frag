@@ -88,7 +88,8 @@ vec3 CalculateSpotlight(vec3 N, vec3 to_camera, Spotlight light) {
 }
 void main()
 {
-    albedo_color = texture(albedo_sampler, in_tex_coord).rgb * model_properties.main_color.rgb;
+    vec3 sampled_albedo = texture(albedo_sampler, in_tex_coord).rgb;
+    albedo_color = mix(model_properties.main_color.rgb, sampled_albedo * model_properties.main_color.rgb, model_properties.main_color.a);
     vec3 ambient = scene.lightning.ambient * scene.lightning.ambient_strength * albedo_color;
     vec3 output_light = ambient;
     vec3 N = normalize(in_normal);
