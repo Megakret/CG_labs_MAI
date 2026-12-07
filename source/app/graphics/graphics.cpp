@@ -22,7 +22,8 @@ VkPipeline triangle_pipeline;
 VkDescriptorSetLayout g_scene_descriptor_layout;
 VkDescriptorSetLayout g_figure_descriptor_layout;
 const size_t STORAGE_BUFFER_COUNT = 2;
-const size_t SCENE_DESCRIPTOR_COUNT = STORAGE_BUFFER_COUNT + 1;
+const size_t SCENE_DESCRIPTOR_COUNT = STORAGE_BUFFER_COUNT + 2;
+const size_t SHADOW_SAMPLER_BINDING = 3;
 bool load_shader_module(const char *filepath,
                         VkShaderModule *out_shader_module) {
   std::ifstream file(filepath, std::ios::ate | std::ios::binary);
@@ -83,6 +84,12 @@ void init_pipelines() {
           VkDescriptorSetLayoutBinding{
               .binding = 2,
               .descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
+              .descriptorCount = 1,
+              .stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT,
+          },
+          VkDescriptorSetLayoutBinding{
+              .binding = 3,
+              .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
               .descriptorCount = 1,
               .stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT,
           },

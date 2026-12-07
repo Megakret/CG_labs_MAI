@@ -27,6 +27,7 @@
 #include "graphics/figure.hpp"
 #include "graphics/graphics.hpp"
 #include "graphics/lightning.hpp"
+#include "graphics/shadow_map.hpp"
 #include "graphics/storage_buffer.hpp"
 #include "graphics/texture.hpp"
 #include "graphics/uniform_buffer.hpp"
@@ -69,10 +70,12 @@ std::unique_ptr<GameobjectManager> g_gameobject_manager;
 std::unique_ptr<graphics::DynamicUniformBuffer<graphics::ModelProperties>>
     g_model_properties;
 std::unique_ptr<graphics::Texture> g_albedo_texture;
+std::unique_ptr<graphics::ShadowMap> g_shadow_map;
 struct SceneBuffer {
   float view_projection_matrix[4][4];
   graphics::SceneLightning lightning;
 };
+const uint32_t SHADOW_MAP_SIZE = 2048;
 const size_t MAX_POINT_LIGHT_COUNT = 100;
 const size_t MAX_SPOTLIGHT_COUNT = 100;
 const size_t POINT_LIGHT_BINDING = 1;
@@ -119,7 +122,7 @@ bool initialize() {
       VkDescriptorPoolSize{.type = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC,
                            .descriptorCount = 1},
       VkDescriptorPoolSize{.type = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
-                           .descriptorCount = 1}};
+                           .descriptorCount = 2}};
   g_descriptor_pool = std::make_unique<graphics::DescriptorPool>(
       descriptorPoolSizes, 2);
   graphics::DescriptorSet sceneSet =
@@ -133,6 +136,15 @@ bool initialize() {
   g_spotlights_buffer =
       std::make_unique<graphics::StorageBuffer<graphics::Spotlight>>(
           sceneSet, MAX_SPOTLIGHT_COUNT, SPOTLIGHT_BINDING);
+  g_shadow_map = std::make_unique<graphics::ShadowMap>(SHADOW_MAP_SIZE,
+                                                       SHADOW_MAP_SIZE);
+  const VkDescriptorImageInfo shadowImageInfo{
+      .sampler = g_shadow_map->GetSampler(),
+      .imageView = g_shadow_map->GetImageView(),
+      .imageLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL};
+  sceneSet.DeferUpdate(graphics::SHADOW_SAMPLER_BINDING,
+                       VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
+                       shadowImageInfo);
   sceneSet.Update();
   g_scene_descriptor_set =
       std::make_unique<graphics::DescriptorSet>(std::move(sceneSet));
@@ -254,6 +266,7 @@ void shutdown() {
   g_gameobject_manager = nullptr;
   g_model_descriptor_set = nullptr;
   g_albedo_texture = nullptr;
+  g_shadow_map = nullptr;
   g_model_properties = nullptr;
   g_scene_uniform_buffer = nullptr;
   g_point_lights_buffer = nullptr;
