@@ -1,5 +1,6 @@
 #include "figure.hpp"
 
+#include <cmath>
 #include <iostream>
 #include <string.h>
 
@@ -9,6 +10,7 @@
 #include "glm/ext/vector_float3.hpp"
 #include "glm/geometric.hpp"
 #include "glm/gtc/type_ptr.hpp"
+#include "glm/trigonometric.hpp"
 
 #include <vulkan/vulkan_core.h>
 
@@ -164,6 +166,14 @@ void GenerateNormals(Figure::Shape &shape) {
     normal = glm::normalize(normal);
     memcpy(shape.vertices[i].normal.data(), glm::value_ptr(normal),
            sizeof(shape.vertices[i].normal));
+  }
+}
+void GenerateTexCoords(Figure::Shape &shape) {
+  for (auto &vertex : shape.vertices) {
+    glm::vec3 p = glm::normalize(glm::make_vec3(vertex.position.data()));
+    float u = 0.5f + std::atan2(p.z, p.x) / (2.0f * glm::pi<float>());
+    float v = 0.5f - std::asin(p.y) / glm::pi<float>();
+    vertex.tex_coord = {u, v};
   }
 }
 }; // namespace graphics

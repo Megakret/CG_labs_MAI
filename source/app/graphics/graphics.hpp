@@ -1,4 +1,5 @@
 #pragma once
+#include <array>
 #include <span>
 #include <vector>
 
@@ -17,8 +18,8 @@ bool load_shared_module(const char *filepath, VkShaderModule *vk_shared_module);
 void init_pipelines();
 struct Vertex {
   std::array<float, 3> position;
-  std::array<float, 3> color;
   std::array<float, 3> normal;
+  std::array<float, 2> tex_coord;
 };
 
 class PipelineBuilder {

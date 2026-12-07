@@ -2,7 +2,8 @@
 
 #include <cstdint>
 #include <format>
-#include <random>
+#include <map>
+#include <tuple>
 
 #define TINYOBJLOADER_IMPLEMENTATION
 #include <tiny_obj_loader.h>
@@ -10,13 +11,6 @@
 #include "glm/ext/vector_float3.hpp"
 #include "glm/gtc/type_ptr.hpp"
 
-namespace {
-float random_color() {
-  static thread_local std::mt19937 engine{std::random_device{}()};
-  static thread_local std::uniform_real_distribution<float> dist(0.0f, 1.0f);
-  return dist(engine);
-}
-} // namespace
 namespace loaders {
 std::vector<graphics::Figure::Shape>
 load_models_obj(std::filesystem::path model_path) {
@@ -33,13 +27,14 @@ load_models_obj(std::filesystem::path model_path) {
   for (size_t i = 0; i < obj_shapes.size(); i++) {
     auto &obj_shape = obj_shapes[i];
     graphics::Figure::Shape shape;
-    using VertexKey = std::tuple<uint16_t, uint16_t>;
+    using VertexKey = std::tuple<uint16_t, uint16_t, uint16_t>;
     std::map<VertexKey, uint16_t> obj_to_engine_indices;
     for (const auto &index : obj_shape.mesh.indices) {
       uint16_t vertex_index = index.vertex_index;
       uint16_t normal_index = index.normal_index;
+      uint16_t texcoord_index = index.texcoord_index;
       auto [it, inserted] = obj_to_engine_indices.insert(
-          {{vertex_index, normal_index},
+          {{vertex_index, normal_index, texcoord_index},
            static_cast<uint16_t>(shape.vertices.size())});
       graphics::Vertex vertex;
       for (int i = 0; i < 3; i++) {
@@ -50,7 +45,10 @@ load_models_obj(std::filesystem::path model_path) {
           vertex.normal[i] = attrib.normals[3 * index.normal_index + i];
         }
       }
-      vertex.color = {random_color(), random_color(), random_color()};
+      if (index.texcoord_index >= 0) {
+        vertex.tex_coord[0] = attrib.texcoords[2 * index.texcoord_index + 0];
+        vertex.tex_coord[1] = attrib.texcoords[2 * index.texcoord_index + 1];
+      }
       if (inserted) {
         shape.vertices.push_back(vertex);
       }

@@ -60,4 +60,5 @@ private:
   size_t index_count = 0;
 };
 void GenerateNormals(Figure::Shape& shape);
+void GenerateTexCoords(Figure::Shape& shape);
 } // namespace graphics

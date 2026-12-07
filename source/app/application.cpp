@@ -39,41 +39,23 @@ const std::filesystem::path TEST_OBJ_FILENAME = "models/viking_room.obj";
 const graphics::Figure::Shape OCTAHEDRON_SHAPE = {
     .vertices =
         std::vector<graphics::Vertex>{
-            {
-                {1.0f, 0.0f, 0.0f},
-                {1.0f, 0.0f, 0.0f},
-            }, // 0: +X
-            {
-                {-1.0f, 0.0f, 0.0f},
-                {0.0f, 1.0f, 1.0f},
-            }, // 1: -X
-            {
-                {0.0f, 1.0f, 0.0f},
-                {0.0f, 1.0f, 0.0f},
-            }, // 2: +Y
-            {
-                {0.0f, -1.0f, 0.0f},
-                {1.0f, 0.0f, 1.0f},
-            }, // 3: -Y
-            {
-                {0.0f, 0.0f, 1.0f},
-                {0.0f, 0.0f, 1.0f},
-            }, // 4: +Z
-            {
-                {0.0f, 0.0f, -1.0f},
-                {1.0f, 1.0f, 0.0f},
-            }, // 5: -Z
+            {{1.0f, 0.0f, 0.0f}},
+            {{-1.0f, 0.0f, 0.0f}},
+            {{0.0f, 1.0f, 0.0f}},
+            {{0.0f, -1.0f, 0.0f}},
+            {{0.0f, 0.0f, 1.0f}},
+            {{0.0f, 0.0f, -1.0f}},
         },
     .indices =
         std::vector<uint16_t>{
-            0, 2, 4, // +X +Y +Z
-            0, 4, 3, // +X -Y +Z
-            1, 3, 4, // -X -Y +Z
-            1, 4, 2, // -X +Y +Z
-            1, 5, 3, // -X -Y -Z
-            0, 3, 5, // +X -Y -Z
-            1, 2, 5, // -X +Y -Z
-            0, 5, 2, // +X +Y -Z
+            0, 2, 4,
+            0, 4, 3,
+            1, 3, 4,
+            1, 4, 2,
+            1, 5, 3,
+            0, 3, 5,
+            1, 2, 5,
+            0, 5, 2,
         }
 
 };
@@ -152,6 +134,7 @@ bool initialize() {
   g_gameobject_manager->gameobjects.reserve(GAMEOBJECT_COUNT);
   graphics::Figure::Shape octahedron = OCTAHEDRON_SHAPE;
   graphics::GenerateNormals(octahedron);
+  graphics::GenerateTexCoords(octahedron);
   g_gameobject_manager->Instantiate(octahedron, {0, -5, 0});
   // Loading test model
   auto shapes = loaders::load_models_obj(TEST_OBJ_FILENAME);

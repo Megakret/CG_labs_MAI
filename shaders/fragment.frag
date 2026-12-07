@@ -1,10 +1,8 @@
-//glsl version 4.5
 #version 450
 
-layout(location = 0) in vec3 in_color;
-layout(location = 1) in vec3 in_normal;
-layout(location = 2) in vec3 in_world_position;
-//output write
+layout(location = 0) in vec3 in_normal;
+layout(location = 1) in vec3 in_world_position;
+layout(location = 2) in vec2 in_tex_coord;
 layout(location = 0) out vec4 outFragColor;
 
 struct Material {
@@ -106,5 +104,5 @@ void main()
         output_light += CalculateSpotlight(N, to_camera, light);
     }
     output_light += CalculateSpotlight(N, to_camera, scene.lightning.flashlight);
-    outFragColor = vec4(in_color * output_light, 1.0f);
+    outFragColor = vec4(output_light, 1.0f);
 }
