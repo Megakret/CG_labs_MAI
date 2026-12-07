@@ -15,15 +15,43 @@ namespace graphics {
 
 const char *VERTEX_SHADER_PATH = "shaders/triangle.vert.spv";
 const char *FRAGMENT_SHADER_PATH = "shaders/fragment.frag.spv";
+const char *SHADOW_VERTEX_SHADER_PATH = "shaders/shadow.vert.spv";
 
 VkPipelineLayout triangle_pipeline_layout;
 VkPipeline triangle_pipeline;
+VkPipelineLayout shadow_pipeline_layout;
+VkPipeline shadow_pipeline;
 
 VkDescriptorSetLayout g_scene_descriptor_layout;
 VkDescriptorSetLayout g_figure_descriptor_layout;
 const size_t STORAGE_BUFFER_COUNT = 2;
-const size_t SCENE_DESCRIPTOR_COUNT = STORAGE_BUFFER_COUNT + 2;
+const size_t SCENE_DESCRIPTOR_COUNT = STORAGE_BUFFER_COUNT + 3;
 const size_t SHADOW_SAMPLER_BINDING = 3;
+const size_t SHADOW_UNIFORM_BINDING = 4;
+
+VkFormat selectShadowDepthFormat() {
+  const VkFormat candidates[] = {
+      VK_FORMAT_D32_SFLOAT,
+      VK_FORMAT_D32_SFLOAT_S8_UINT,
+      VK_FORMAT_D24_UNORM_S8_UINT,
+  };
+
+  const VkFormatFeatureFlags required =
+      VK_FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT_BIT |
+      VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT;
+
+  for (VkFormat candidate : candidates) {
+    VkFormatProperties properties{};
+    vkGetPhysicalDeviceFormatProperties(graphics::internal::context.physical_device,
+                                        candidate, &properties);
+    if ((properties.optimalTilingFeatures & required) == required) {
+      return candidate;
+    }
+  }
+
+  return VK_FORMAT_UNDEFINED;
+}
+
 bool load_shader_module(const char *filepath,
                         VkShaderModule *out_shader_module) {
   std::ifstream file(filepath, std::ios::ate | std::ios::binary);
@@ -66,6 +94,15 @@ void init_pipelines() {
   } else {
     std::cout << "Triangle vertex shader successfully loaded" << std::endl;
   }
+
+  VkShaderModule shadow_vertex_shader;
+  if (!load_shader_module(SHADOW_VERTEX_SHADER_PATH, &shadow_vertex_shader)) {
+    std::cerr << "Error when building the shadow vertex shader module"
+              << std::endl;
+  } else {
+    std::cout << "Shadow vertex shader successfully loaded" << std::endl;
+  }
+
   const std::array<VkDescriptorSetLayoutBinding, SCENE_DESCRIPTOR_COUNT>
   scene_layout_bindings{
           VkDescriptorSetLayoutBinding{
@@ -93,6 +130,13 @@ void init_pipelines() {
               .descriptorCount = 1,
               .stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT,
           },
+          VkDescriptorSetLayoutBinding{
+              .binding = 4,
+              .descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,
+              .descriptorCount = 1,
+              .stageFlags =
+                  VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT,
+          },
       };
   const std::array<VkDescriptorSetLayoutBinding, 2> figure_layout_bindings{
           VkDescriptorSetLayoutBinding{
@@ -118,8 +162,17 @@ void init_pipelines() {
   if (vkCreatePipelineLayout(graphics::internal::context.device,
                              &pipeline_layout_info, nullptr,
                              &triangle_pipeline_layout) != VK_SUCCESS) {
-    std::cerr << "Couldn't create pipeline layout create info";
+    std::cerr << "Couldn't create triangle pipeline layout\n";
   }
+
+  VkPipelineLayoutCreateInfo shadow_pipeline_layout_info =
+      pipeline_layout_create_info(std::span(descriptor_set_layouts));
+  if (vkCreatePipelineLayout(graphics::internal::context.device,
+                             &shadow_pipeline_layout_info, nullptr,
+                             &shadow_pipeline_layout) != VK_SUCCESS) {
+    std::cerr << "Couldn't create shadow pipeline layout\n";
+  }
+
   g_scene_descriptor_layout = descriptor_set_layouts[0];
   g_figure_descriptor_layout = descriptor_set_layouts[1];
   // layout and shader modules creation
@@ -190,6 +243,48 @@ void init_pipelines() {
   triangle_pipeline =
       pipelineBuilder.build_pipeline(graphics::internal::context.device,
                                      graphics::internal::context.render_pass);
+
+  PipelineBuilder shadowPipelineBuilder;
+
+  shadowPipelineBuilder.shader_stages.push_back(pipeline_shader_stage_create_info(
+      VK_SHADER_STAGE_VERTEX_BIT, shadow_vertex_shader));
+
+  shadowPipelineBuilder.vertex_input_info = vertex_input_state_create_info(
+      std::span(bindings), std::span(attributes));
+
+  shadowPipelineBuilder.input_assembly =
+      input_assembly_create_info(VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST);
+
+  shadowPipelineBuilder.viewport.x = 0.0f;
+  shadowPipelineBuilder.viewport.y = 0.0f;
+  shadowPipelineBuilder.viewport.width = 2048.0f;
+  shadowPipelineBuilder.viewport.height = 2048.0f;
+  shadowPipelineBuilder.viewport.minDepth = 0.0f;
+  shadowPipelineBuilder.viewport.maxDepth = 1.0f;
+
+  shadowPipelineBuilder.scissor.offset = {0, 0};
+  shadowPipelineBuilder.scissor.extent = {2048, 2048};
+
+  shadowPipelineBuilder.rasterizer =
+      rasterization_state_create_info(VK_POLYGON_MODE_FILL);
+  shadowPipelineBuilder.rasterizer.depthBiasEnable = VK_TRUE;
+
+  shadowPipelineBuilder.multisampling = multisampling_state_create_info();
+  shadowPipelineBuilder.color_blend_attachment = color_blend_attachment_state();
+  shadowPipelineBuilder.pipeline_layout = shadow_pipeline_layout;
+  shadowPipelineBuilder.use_dynamic_rendering = true;
+  shadowPipelineBuilder.color_attachment_count = 0;
+  shadowPipelineBuilder.dynamic_states.push_back(VK_DYNAMIC_STATE_DEPTH_BIAS);
+  shadowPipelineBuilder.rendering_info = VkPipelineRenderingCreateInfo{
+      .sType = VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO,
+      .colorAttachmentCount = 0,
+      .pColorAttachmentFormats = nullptr,
+      .depthAttachmentFormat = selectShadowDepthFormat(),
+      .stencilAttachmentFormat = VK_FORMAT_UNDEFINED,
+  };
+
+  shadow_pipeline = shadowPipelineBuilder.build_pipeline(
+      graphics::internal::context.device, VK_NULL_HANDLE);
 }
 
 VkPipelineShaderStageCreateInfo
@@ -290,16 +385,11 @@ VkPipeline PipelineBuilder::build_pipeline(VkDevice device, VkRenderPass pass) {
   viewportState.scissorCount = 1;
   viewportState.pScissors = &scissor;
 
-  // in graphics::PipelineBuilder::build_pipeline
-  static const VkDynamicState dynamic_states[] = {
-      VK_DYNAMIC_STATE_VIEWPORT,
-      VK_DYNAMIC_STATE_SCISSOR,
-  };
-
   VkPipelineDynamicStateCreateInfo dynamic_state{};
   dynamic_state.sType = VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO;
-  dynamic_state.dynamicStateCount = 2;
-  dynamic_state.pDynamicStates = dynamic_states;
+  dynamic_state.dynamicStateCount =
+      static_cast<uint32_t>(dynamic_states.size());
+  dynamic_state.pDynamicStates = dynamic_states.data();
 
   // setup dummy color blending. We aren't using transparent objects yet
   // the blending is just "no blend", but we do write to the color attachment
@@ -310,15 +400,16 @@ VkPipeline PipelineBuilder::build_pipeline(VkDevice device, VkRenderPass pass) {
 
   colorBlending.logicOpEnable = VK_FALSE;
   colorBlending.logicOp = VK_LOGIC_OP_COPY;
-  colorBlending.attachmentCount = 1;
-  colorBlending.pAttachments = &color_blend_attachment;
+  colorBlending.attachmentCount = color_attachment_count;
+  colorBlending.pAttachments =
+      color_attachment_count > 0 ? &color_blend_attachment : nullptr;
   const VkPipelineDepthStencilStateCreateInfo depth_stencil_info{
       .depthTestEnable = VK_TRUE,
       .depthWriteEnable = VK_TRUE,
       .depthCompareOp = VK_COMPARE_OP_LESS};
   VkGraphicsPipelineCreateInfo pipelineInfo = {};
   pipelineInfo.sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO;
-  pipelineInfo.pNext = nullptr;
+  pipelineInfo.pNext = use_dynamic_rendering ? &rendering_info : nullptr;
 
   pipelineInfo.stageCount = shader_stages.size();
   pipelineInfo.pStages = shader_stages.data();
@@ -328,9 +419,10 @@ VkPipeline PipelineBuilder::build_pipeline(VkDevice device, VkRenderPass pass) {
   pipelineInfo.pViewportState = &viewportState;
   pipelineInfo.pRasterizationState = &rasterizer;
   pipelineInfo.pMultisampleState = &multisampling;
-  pipelineInfo.pColorBlendState = &colorBlending;
+  pipelineInfo.pColorBlendState =
+      color_attachment_count > 0 ? &colorBlending : nullptr;
   pipelineInfo.layout = pipeline_layout;
-  pipelineInfo.renderPass = pass;
+  pipelineInfo.renderPass = use_dynamic_rendering ? VK_NULL_HANDLE : pass;
   pipelineInfo.subpass = 0;
   pipelineInfo.basePipelineHandle = VK_NULL_HANDLE;
   pipelineInfo.pDynamicState = &dynamic_state;
@@ -346,8 +438,9 @@ VkPipeline PipelineBuilder::build_pipeline(VkDevice device, VkRenderPass pass) {
     return newPipeline;
   }
 }
-VkPipelineLayoutCreateInfo
-pipeline_layout_create_info(std::span<VkDescriptorSetLayout> set_layouts) {
+VkPipelineLayoutCreateInfo pipeline_layout_create_info(
+    std::span<VkDescriptorSetLayout> set_layouts,
+    std::span<const VkPushConstantRange> push_constant_ranges) {
   VkPipelineLayoutCreateInfo info{};
   info.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
   info.pNext = nullptr;
@@ -355,8 +448,9 @@ pipeline_layout_create_info(std::span<VkDescriptorSetLayout> set_layouts) {
   info.flags = 0;
   info.setLayoutCount = set_layouts.size();
   info.pSetLayouts = set_layouts.data();
-  info.pushConstantRangeCount = 0;
-  info.pPushConstantRanges = nullptr;
+  info.pushConstantRangeCount =
+      static_cast<uint32_t>(push_constant_ranges.size());
+  info.pPushConstantRanges = push_constant_ranges.data();
   return info;
 }
 VkDescriptorSetLayout create_descriptor_set_layout(

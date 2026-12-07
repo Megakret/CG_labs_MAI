@@ -2,36 +2,12 @@
 
 #include <iostream>
 
-#include <vulkan/vulkan.h>
-
 #include "../../graphics_internal.hpp"
+#include "graphics.hpp"
 
 namespace graphics {
 
 namespace {
-
-VkFormat selectShadowDepthFormat(VkPhysicalDevice physical_device) {
-  const VkFormat candidates[] = {
-      VK_FORMAT_D32_SFLOAT,
-      VK_FORMAT_D32_SFLOAT_S8_UINT,
-      VK_FORMAT_D24_UNORM_S8_UINT,
-  };
-
-  const VkFormatFeatureFlags required =
-      VK_FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT_BIT |
-      VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT;
-
-  for (VkFormat candidate : candidates) {
-    VkFormatProperties properties{};
-    vkGetPhysicalDeviceFormatProperties(physical_device, candidate,
-                                        &properties);
-    if ((properties.optimalTilingFeatures & required) == required) {
-      return candidate;
-    }
-  }
-
-  return VK_FORMAT_UNDEFINED;
-}
 
 VkSamplerCreateInfo shadowSamplerInfo() {
   return VkSamplerCreateInfo{
@@ -91,7 +67,7 @@ ShadowMap::ShadowMap(uint32_t width, uint32_t height)
       extent{width, height}, sampler(shadowSamplerInfo()) {
   auto &context = graphics::internal::context;
 
-  format = selectShadowDepthFormat(context.physical_device);
+  format = selectShadowDepthFormat();
   if (format == VK_FORMAT_UNDEFINED) {
     std::cerr << "No supported depth format for shadow map\n";
     return;

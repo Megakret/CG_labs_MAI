@@ -75,12 +75,16 @@ struct SceneBuffer {
   float view_projection_matrix[4][4];
   graphics::SceneLightning lightning;
 };
+struct ShadowBuffer {
+  float light_view_projection_matrix[4][4];
+};
 const uint32_t SHADOW_MAP_SIZE = 2048;
 const size_t MAX_POINT_LIGHT_COUNT = 100;
 const size_t MAX_SPOTLIGHT_COUNT = 100;
 const size_t POINT_LIGHT_BINDING = 1;
 const size_t SPOTLIGHT_BINDING = 2;
 std::unique_ptr<graphics::UniformBuffer<SceneBuffer>> g_scene_uniform_buffer;
+std::unique_ptr<graphics::UniformBuffer<ShadowBuffer>> g_shadow_uniform_buffer;
 std::unique_ptr<graphics::StorageBuffer<graphics::PointLight>>
     g_point_lights_buffer;
 std::vector<graphics::PointLight> g_point_lights;
@@ -114,7 +118,7 @@ bool initialize() {
   graphics::init_pipelines();
   const std::vector<VkDescriptorPoolSize> descriptorPoolSizes{
       VkDescriptorPoolSize{.type = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,
-                           .descriptorCount = 1},
+                           .descriptorCount = 2},
       VkDescriptorPoolSize{
           .type = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
           .descriptorCount =
@@ -145,6 +149,9 @@ bool initialize() {
   sceneSet.DeferUpdate(graphics::SHADOW_SAMPLER_BINDING,
                        VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
                        shadowImageInfo);
+  g_shadow_uniform_buffer =
+      std::make_unique<graphics::UniformBuffer<ShadowBuffer>>(
+          sceneSet, graphics::SHADOW_UNIFORM_BINDING);
   sceneSet.Update();
   g_scene_descriptor_set =
       std::make_unique<graphics::DescriptorSet>(std::move(sceneSet));
@@ -263,12 +270,16 @@ void shutdown() {
   vkDestroyPipeline(context.device, graphics::triangle_pipeline, nullptr);
   vkDestroyPipelineLayout(context.device, graphics::triangle_pipeline_layout,
                           nullptr);
+  vkDestroyPipeline(context.device, graphics::shadow_pipeline, nullptr);
+  vkDestroyPipelineLayout(context.device, graphics::shadow_pipeline_layout,
+                          nullptr);
   g_gameobject_manager = nullptr;
   g_model_descriptor_set = nullptr;
   g_albedo_texture = nullptr;
   g_shadow_map = nullptr;
   g_model_properties = nullptr;
   g_scene_uniform_buffer = nullptr;
+  g_shadow_uniform_buffer = nullptr;
   g_point_lights_buffer = nullptr;
   g_spotlights_buffer = nullptr;
 }
@@ -278,6 +289,9 @@ const int ORTOGRAPHIC_MATRIX_ID = 1;
 int g_matrix_to_use = 0;
 float g_fov = 70.0f;
 double g_prev_time = 0;
+float g_shadow_ortho_extent = 20.0f;
+float g_depth_bias_constant = 0.0005f;
+float g_depth_bias_slope = 1.0f;
 namespace camera_controls {
 bool g_prev_pressed_mbr;
 glm::vec2 g_prev_mouse_pos;
@@ -303,6 +317,23 @@ glm::mat4 GetProjectionMatrix() {
                                      half_height, 0.1f, 100.0f);
   }
   return projection_matrix;
+}
+glm::mat4 ComputeLightViewProjection() {
+  glm::vec3 sun_direction = glm::normalize(glm::make_vec3(
+      g_scene_lightning_config.sunlight_direction.data()));
+  glm::vec3 up(0.0f, 1.0f, 0.0f);
+  if (glm::abs(glm::dot(sun_direction, up)) > 0.99f) {
+    up = glm::vec3(0.0f, 0.0f, 1.0f);
+  }
+
+  const glm::vec3 center(0.0f);
+  const glm::vec3 eye = center - sun_direction * 40.0f;
+  const glm::mat4 light_view = glm::lookAt(eye, center, up);
+  const float half_extent = g_shadow_ortho_extent;
+  const glm::mat4 light_projection =
+      glm::orthoZO(-half_extent, half_extent, -half_extent, half_extent, 0.1f,
+                   100.0f);
+  return light_projection * light_view;
 }
 void SpotlightGui() {
   if (ImGui::Button("Add light")) {
@@ -558,38 +589,18 @@ void render(const graphics::internal::FrameData &fd) {
   VkCommandBufferBeginInfo cmd_begin_info = {};
   cmd_begin_info.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
   cmd_begin_info.pNext = nullptr;
-  VkClearValue clearValues[]{
-      {.color = {{0.0f, 0.0f, 0.0f, 1.0f}}},
-      {.depthStencil = {1.0f, 0}},
-  };
-  VkRenderPassBeginInfo rp_info{
-      .sType = VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO,
-      .renderPass = context.render_pass,
-      .framebuffer = fd.framebuffer,
-      .renderArea = {.extent = context.swapchain_extent},
-      .clearValueCount = 2,
-      .pClearValues = clearValues};
   vkBeginCommandBuffer(fd.command_buffer, &cmd_begin_info);
-  vkCmdBeginRenderPass(fd.command_buffer, &rp_info, VK_SUBPASS_CONTENTS_INLINE);
-  const VkViewport viewport{
-      .x = 0,
-      .y = 0,
-      .width = static_cast<float>(context.swapchain_extent.width),
-      .height = static_cast<float>(context.swapchain_extent.height),
-      .minDepth = 0,
-      .maxDepth = 1,
-  };
-  const VkRect2D scissor{.extent = context.swapchain_extent};
 
-  vkCmdSetViewport(fd.command_buffer, 0, 1, &viewport);
-  vkCmdSetScissor(fd.command_buffer, 0, 1, &scissor);
-  vkCmdBindPipeline(fd.command_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS,
-                    graphics::triangle_pipeline);
-  g_scene_descriptor_set->Bind(
-      fd.command_buffer, graphics::triangle_pipeline_layout, SCENE_SET_ID);
   glm::mat4 projection_matrix = GetProjectionMatrix();
   glm::mat4 view_matrix = g_camera.GetViewMatrix();
   glm::mat4 projection_view_matrix = projection_matrix * view_matrix;
+  glm::mat4 light_view_projection = ComputeLightViewProjection();
+
+  ShadowBuffer *shadow_ptr = g_shadow_uniform_buffer->GetPtr();
+  memcpy(shadow_ptr->light_view_projection_matrix,
+         glm::value_ptr(light_view_projection),
+         sizeof(shadow_ptr->light_view_projection_matrix));
+
   SceneBuffer *scene_ptr = g_scene_uniform_buffer->GetPtr();
   memcpy(scene_ptr->view_projection_matrix,
          glm::value_ptr(projection_view_matrix),
@@ -604,7 +615,7 @@ void render(const graphics::internal::FrameData &fd) {
       glm::cos(glm::radians(g_scene_lightning_config.flashlight.inner_angle));
   flashlight.outer_angle =
       glm::cos(glm::radians(g_scene_lightning_config.flashlight.outer_angle));
-  // Storage buffers
+
   auto point_lights_buf = g_point_lights_buffer->GetSpan();
   for (size_t i = 0; i < g_point_lights.size(); i++) {
     point_lights_buf[i] = g_point_lights[i];
@@ -617,8 +628,9 @@ void render(const graphics::internal::FrameData &fd) {
     spotlight_buf[i].outer_angle =
         glm::cos(glm::radians(g_spotlights[i].outer_angle));
   }
-  for (GameobjectPtr gameobject : g_gameobject_manager->gameobjects) {
-    auto &figure = gameobject->figure;
+
+  auto &gameobjects = g_gameobject_manager->gameobjects;
+  for (GameobjectPtr gameobject : gameobjects) {
     auto *props = g_model_properties->GetSlot(gameobject->slotIndex);
     glm::mat4 moveMatrix =
         glm::translate(glm::mat4(1.0f), glm::make_vec3(gameobject->position.data()));
@@ -639,13 +651,100 @@ void render(const graphics::internal::FrameData &fd) {
                         gameobject->color[2], gameobject->useTexture ? 1.0f : 0.0f};
     props->specularStrength = gameobject->material.specular_strength;
     props->shininess = gameobject->material.shininess;
-    figure.Bind(fd.command_buffer, graphics::triangle_pipeline_layout,
-                *g_model_descriptor_set,
-                static_cast<uint32_t>(
-                    g_model_properties->SlotOffset(gameobject->slotIndex)));
-    figure.Draw(fd.command_buffer);
   }
-  // finalize the render pass
+
+  g_shadow_map->TransitionForRendering(fd.command_buffer);
+
+  VkRenderingAttachmentInfo depth_attachment{
+      .sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO,
+      .imageView = g_shadow_map->GetImageView(),
+      .imageLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL,
+      .loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR,
+      .storeOp = VK_ATTACHMENT_STORE_OP_STORE,
+      .clearValue = {.depthStencil = {1.0f, 0}},
+  };
+  VkRenderingInfo rendering_info{
+      .sType = VK_STRUCTURE_TYPE_RENDERING_INFO,
+      .renderArea = {.extent = g_shadow_map->GetExtent()},
+      .layerCount = 1,
+      .colorAttachmentCount = 0,
+      .pColorAttachments = nullptr,
+      .pDepthAttachment = &depth_attachment,
+      .pStencilAttachment = nullptr,
+  };
+
+  vkCmdBeginRendering(fd.command_buffer, &rendering_info);
+
+  const VkViewport shadow_viewport{
+      .x = 0,
+      .y = 0,
+      .width = static_cast<float>(g_shadow_map->GetExtent().width),
+      .height = static_cast<float>(g_shadow_map->GetExtent().height),
+      .minDepth = 0,
+      .maxDepth = 1,
+  };
+  const VkRect2D shadow_scissor{.extent = g_shadow_map->GetExtent()};
+
+  vkCmdSetViewport(fd.command_buffer, 0, 1, &shadow_viewport);
+  vkCmdSetScissor(fd.command_buffer, 0, 1, &shadow_scissor);
+  vkCmdSetDepthBias(fd.command_buffer, g_depth_bias_constant, 0.0f,
+                    g_depth_bias_slope);
+  vkCmdBindPipeline(fd.command_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS,
+                    graphics::shadow_pipeline);
+  g_scene_descriptor_set->Bind(fd.command_buffer, graphics::shadow_pipeline_layout,
+                               SCENE_SET_ID);
+
+  for (GameobjectPtr gameobject : gameobjects) {
+    gameobject->figure.Bind(
+        fd.command_buffer, graphics::shadow_pipeline_layout,
+        *g_model_descriptor_set,
+        static_cast<uint32_t>(
+            g_model_properties->SlotOffset(gameobject->slotIndex)));
+    gameobject->figure.Draw(fd.command_buffer);
+  }
+
+  vkCmdEndRendering(fd.command_buffer);
+  g_shadow_map->TransitionForSampling(fd.command_buffer);
+
+  VkClearValue clearValues[]{
+      {.color = {{0.0f, 0.0f, 0.0f, 1.0f}}},
+      {.depthStencil = {1.0f, 0}},
+  };
+  VkRenderPassBeginInfo rp_info{
+      .sType = VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO,
+      .renderPass = context.render_pass,
+      .framebuffer = fd.framebuffer,
+      .renderArea = {.extent = context.swapchain_extent},
+      .clearValueCount = 2,
+      .pClearValues = clearValues};
+  vkCmdBeginRenderPass(fd.command_buffer, &rp_info, VK_SUBPASS_CONTENTS_INLINE);
+
+  const VkViewport viewport{
+      .x = 0,
+      .y = 0,
+      .width = static_cast<float>(context.swapchain_extent.width),
+      .height = static_cast<float>(context.swapchain_extent.height),
+      .minDepth = 0,
+      .maxDepth = 1,
+  };
+  const VkRect2D scissor{.extent = context.swapchain_extent};
+
+  vkCmdSetViewport(fd.command_buffer, 0, 1, &viewport);
+  vkCmdSetScissor(fd.command_buffer, 0, 1, &scissor);
+  vkCmdBindPipeline(fd.command_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS,
+                    graphics::triangle_pipeline);
+  g_scene_descriptor_set->Bind(
+      fd.command_buffer, graphics::triangle_pipeline_layout, SCENE_SET_ID);
+
+  for (GameobjectPtr gameobject : gameobjects) {
+    gameobject->figure.Bind(
+        fd.command_buffer, graphics::triangle_pipeline_layout,
+        *g_model_descriptor_set,
+        static_cast<uint32_t>(
+            g_model_properties->SlotOffset(gameobject->slotIndex)));
+    gameobject->figure.Draw(fd.command_buffer);
+  }
+
   vkCmdEndRenderPass(fd.command_buffer);
   vkEndCommandBuffer(fd.command_buffer);
 }
