@@ -438,9 +438,8 @@ VkPipeline PipelineBuilder::build_pipeline(VkDevice device, VkRenderPass pass) {
     return newPipeline;
   }
 }
-VkPipelineLayoutCreateInfo pipeline_layout_create_info(
-    std::span<VkDescriptorSetLayout> set_layouts,
-    std::span<const VkPushConstantRange> push_constant_ranges) {
+VkPipelineLayoutCreateInfo
+pipeline_layout_create_info(std::span<VkDescriptorSetLayout> set_layouts) {
   VkPipelineLayoutCreateInfo info{};
   info.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
   info.pNext = nullptr;
@@ -448,9 +447,8 @@ VkPipelineLayoutCreateInfo pipeline_layout_create_info(
   info.flags = 0;
   info.setLayoutCount = set_layouts.size();
   info.pSetLayouts = set_layouts.data();
-  info.pushConstantRangeCount =
-      static_cast<uint32_t>(push_constant_ranges.size());
-  info.pPushConstantRanges = push_constant_ranges.data();
+  info.pushConstantRangeCount = 0;
+  info.pPushConstantRanges = nullptr;
   return info;
 }
 VkDescriptorSetLayout create_descriptor_set_layout(

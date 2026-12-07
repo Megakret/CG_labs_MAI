@@ -63,6 +63,20 @@ const graphics::Figure::Shape OCTAHEDRON_SHAPE = {
         }
 
 };
+const graphics::Figure::Shape FLOOR_SHAPE = {
+    .vertices =
+        std::vector<graphics::Vertex>{
+            {{-30.0f, 0.0f, -30.0f}, {0.0f, 1.0f, 0.0f}, {0.0f, 0.0f}},
+            {{30.0f, 0.0f, -30.0f}, {0.0f, 1.0f, 0.0f}, {1.0f, 0.0f}},
+            {{30.0f, 0.0f, 30.0f}, {0.0f, 1.0f, 0.0f}, {1.0f, 1.0f}},
+            {{-30.0f, 0.0f, 30.0f}, {0.0f, 1.0f, 0.0f}, {0.0f, 1.0f}},
+        },
+    .indices =
+        std::vector<uint16_t>{
+            0, 1, 2,
+            0, 2, 3,
+        },
+};
 std::unique_ptr<graphics::DescriptorPool> g_descriptor_pool;
 std::unique_ptr<graphics::DescriptorSet> g_scene_descriptor_set;
 std::unique_ptr<graphics::DescriptorSet> g_model_descriptor_set;
@@ -211,6 +225,7 @@ bool initialize() {
                                       {10, 10, 10});
   }
   SetStarterAnimation();
+  g_gameobject_manager->Instantiate(FLOOR_SHAPE, {0, -7, 0});
   g_point_lights.reserve(MAX_POINT_LIGHT_COUNT);
   g_spotlights.reserve(MAX_SPOTLIGHT_COUNT);
   init_scene();
@@ -245,10 +260,16 @@ void init_scene() {
   gameobjects[0]->material.specular_strength = {1, 1, 1};
   gameobjects[1]->material.specular_strength = {0, 0, 0};
   gameobjects[1]->material.shininess = 3.0;
+  auto &floor = gameobjects.back();
+  floor->position = {0, -7, 0};
+  floor->color = {0.55f, 0.55f, 0.6f};
+  floor->useTexture = false;
+  floor->material.shininess = 32.0f;
+  floor->material.specular_strength = {0.2f, 0.2f, 0.2f};
 
   g_scene_lightning_config.sunlight_color = {1.0f, 1.0f, 1.0f};
-  g_scene_lightning_config.sunlight_direction = {-1, 1, 0};
-  g_scene_lightning_config.sunlight_intensity = 0.1;
+  g_scene_lightning_config.sunlight_direction = {-0.5f, -1.0f, -0.3f};
+  g_scene_lightning_config.sunlight_intensity = 0.5f;
   g_spotlights[0] = {
       .light_color = {1.0f, 1.0f, 1.0f},
       .intensity = 2.,
@@ -430,6 +451,12 @@ void ImGui_update() {
       SpotlightGui();
       ImGui::PopID();
     }
+  }
+  if (ImGui::CollapsingHeader("Shadow settings")) {
+    ImGui::SliderFloat("Ortho extent", &g_shadow_ortho_extent, 1.0f, 200.0f);
+    ImGui::SliderFloat("Depth bias constant", &g_depth_bias_constant, 0.0f,
+                       0.01f, "%.5f");
+    ImGui::SliderFloat("Depth bias slope", &g_depth_bias_slope, 0.0f, 10.0f);
   }
   ImGui::End();
   auto &gameobjects = g_gameobject_manager->gameobjects;
@@ -685,12 +712,12 @@ void render(const graphics::internal::FrameData &fd) {
   };
   const VkRect2D shadow_scissor{.extent = g_shadow_map->GetExtent()};
 
+  vkCmdBindPipeline(fd.command_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS,
+                    graphics::shadow_pipeline);
   vkCmdSetViewport(fd.command_buffer, 0, 1, &shadow_viewport);
   vkCmdSetScissor(fd.command_buffer, 0, 1, &shadow_scissor);
   vkCmdSetDepthBias(fd.command_buffer, g_depth_bias_constant, 0.0f,
                     g_depth_bias_slope);
-  vkCmdBindPipeline(fd.command_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS,
-                    graphics::shadow_pipeline);
   g_scene_descriptor_set->Bind(fd.command_buffer, graphics::shadow_pipeline_layout,
                                SCENE_SET_ID);
 

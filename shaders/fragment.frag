@@ -54,6 +54,10 @@ layout(std430, set = 0, binding = 1) readonly buffer PointLightBuffer {
 layout(std430, set = 0, binding = 2) readonly buffer SpotlightBuffer {
     Spotlight[] lights;
 } spotlights;
+layout(set = 0, binding = 3) uniform sampler2DShadow shadow_map;
+layout(std140, set = 0, binding = 4) uniform ShadowUniform {
+    mat4 light_view_projection;
+} shadow_uniform;
 
 vec3 albedo_color;
 vec3 CalculateLight(vec3 N, vec3 to_camera, vec3 to_light) {
@@ -86,6 +90,12 @@ vec3 CalculateSpotlight(vec3 N, vec3 to_camera, Spotlight light) {
     float smooth_coef = clamp((cos_angle - light.outer_angle) / (light.inner_angle - light.outer_angle), 0.0, 1.0);
     return light.intensity * attenuation * smooth_coef * light.light_color * phong;
 }
+float CalculateShadow(vec3 world_position) {
+    vec4 light_space_position = shadow_uniform.light_view_projection * vec4(world_position, 1.0);
+    vec3 ndc = light_space_position.xyz / light_space_position.w;
+    vec3 shadow_coord = vec3(ndc.xy * 0.5 + 0.5, ndc.z);
+    return texture(shadow_map, shadow_coord);
+}
 void main()
 {
     vec3 sampled_albedo = texture(albedo_sampler, in_tex_coord).rgb;
@@ -94,7 +104,8 @@ void main()
     vec3 output_light = ambient;
     vec3 N = normalize(in_normal);
     vec3 to_camera = normalize(scene.lightning.view_position - in_world_position);
-    output_light += CalculateSunlight(N, to_camera);
+    float shadow_factor = CalculateShadow(in_world_position);
+    output_light += CalculateSunlight(N, to_camera) * shadow_factor;
     for (uint i = 0u; i < scene.lightning.point_light_count; ++i) {
         PointLight light = point_lights.lights[i];
         output_light += CalculatePointLight(N, to_camera, light);
